@@ -7,7 +7,7 @@ module.exports = (sequelize, DataTypes) => {
       primaryKey: true,
     },
     name: {
-      type: DataTypes.STRING, // e.g., 'Tank', 'Fighter Jet', 'Missile'
+      type: DataTypes.STRING,
       allowNull: false,
       unique: true,
     },

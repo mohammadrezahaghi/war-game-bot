@@ -144,11 +144,12 @@ attackScene.on('text', async (ctx) => {
 attackScene.action('CONFIRM_ATTACK', async (ctx) => {
     const { attackerPlayerId, targetCityId, attackingForces } = ctx.scene.state;
     await ctx.answerCbQuery();
-    await ctx.editMessageText('... در حال شبیه‌سازی نبرد ...');
+    await ctx.editMessageText('... در حال آماده‌سازی و اعزام نیروها ...');
 
-    const report = await BattleService.initiateAttack(attackerPlayerId, targetCityId, attackingForces);
+    // >>>>>>>> FIX IS HERE: Using the correct function name <<<<<<<<<<
+    const result = await BattleService.dispatchAttack(attackerPlayerId, targetCityId, attackingForces);
     
-    await ctx.editMessageText(report, { parse_mode: 'HTML' });
+    await ctx.editMessageText(result.message);
     return ctx.scene.leave();
 });
 

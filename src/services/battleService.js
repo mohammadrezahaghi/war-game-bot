@@ -1,120 +1,163 @@
-const { Player, City, PlayerArmy, ArmyUnit, Country, database } = require('../models');
+const { Player, City, AttackMission, PlayerArmy, ArmyUnit, Country, Game, database, User } = require('../models');
 const { Op } = require('sequelize');
+
+/**
+ * A utility function to escape characters that are special in HTML.
+ * @param {string} str The string to escape.
+ * @returns {string} The escaped string.
+ */
+function escapeHTML(str) {
+    return str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : '';
+}
 
 class BattleService {
   /**
-   * Calculates the outcome of an attack.
-   * @param {number} attackerPlayerId - The ID of the attacking player.
-   * @param {number} targetCityId - The ID of the city being attacked.
-   * @param {object} attackingForces - An object mapping unitId to quantity, e.g., { 1: 10, 2: 5 }.
-   * @returns {Promise<string>} A formatted battle report string.
+   * Dispatches an attack mission and returns the created mission object.
    */
-  static async initiateAttack(attackerPlayerId, targetCityId, attackingForces) {
+  static async dispatchAttack(attackerPlayerId, targetCityId, forces) {
     const t = await database.transaction();
     try {
-      // --- 1. Fetch all necessary data ---
-      const attacker = await Player.findByPk(attackerPlayerId, { transaction: t });
-      const targetCity = await City.findByPk(targetCityId, {
-        include: [{ model: Country, as: 'originalOwner' }],
-        transaction: t,
-      });
-
-      if (targetCity.CountryId === attacker.CountryId) {
+      const targetCity = await City.findByPk(targetCityId, { transaction: t });
+      
+      if (targetCity.status !== 'available') {
         await t.rollback();
-        return 'شما نمی‌توانید به شهرهای کشور خودتان حمله کنید!';
+        return { success: false, message: '❌ این شهر در حال حاضر هدف یک عملیات دیگر است و نمی‌توان به آن حمله کرد.' };
       }
-      
-      const defenderPlayer = await Player.findOne({ where: { CountryId: targetCity.CountryId }, transaction: t });
-      
-      const defendingForces = await PlayerArmy.findAll({
-        where: { cityId: targetCityId, playerId: defenderPlayer ? defenderPlayer.id : null },
-        include: [ArmyUnit],
-        transaction: t,
-      });
-      
-      // --- 2. Calculate Battle Powers with randomness ---
-      let totalAttackPower = 0;
-      for (const unitId in attackingForces) {
-        const unit = await ArmyUnit.findByPk(unitId, { transaction: t });
-        totalAttackPower += unit.attackPower * attackingForces[unitId];
-      }
-      
-      let totalDefensePower = defendingForces.reduce((sum, army) => {
-        return sum + (army.ArmyUnit.defensePower * army.quantity);
-      }, 0);
 
-      const finalAttackPower = Math.round(totalAttackPower * (Math.random() * 0.4 + 0.8));
-      const finalDefensePower = Math.round(totalDefensePower * (Math.random() * 0.4 + 0.8));
+      const travelTimeMinutes = 3;
+      const arrivalAt = new Date(Date.now() + travelTimeMinutes * 60 * 1000);
 
-      // --- 3. Determine Outcome and Apply Damage ---
-      let report = `📜 <b>گزارش نبرد برای شهر ${targetCity.name}</b> 📜\n\n`;
-      report += `نیروی مهاجم: ⚔️ ${finalAttackPower}\n`;
-      report += `نیروی مدافع: 🛡️ ${finalDefensePower}\n\n`;
+      // Create the mission
+      const newAttackMission = await AttackMission.create({
+        attackerPlayerId,
+        targetCityId,
+        arrivalAt,
+        forces,
+      }, { transaction: t });
 
-      if (finalAttackPower > finalDefensePower) { // Attacker Wins
-        report += `<b>پیروزی برای مهاجم!</b> ✅\n\n`;
-
-        if (defenderPlayer) {
-          await PlayerArmy.destroy({ where: { cityId: targetCityId, playerId: defenderPlayer.id }, transaction: t });
-          report += `تمام نیروهای مدافع در شهر ${targetCity.name} نابود شدند.\n`;
-        }
-        
-        const lossRatio = Math.min(finalDefensePower / finalAttackPower, 0.8);
-        let attackerLossesReport = 'تلفات نیروهای مهاجم:\n';
-        
-        for (const unitId in attackingForces) {
-          const sentQuantity = attackingForces[unitId];
-          const losses = Math.floor(sentQuantity * lossRatio);
-          
-          // >>>>>>>> FIX IS HERE: We must include ArmyUnit to get its name <<<<<<<<<<
-          const playerArmyStack = await PlayerArmy.findOne({ 
-            where: { playerId: attackerPlayerId, unitId: unitId, quantity: { [Op.gt]: 0 } },
-            include: [ArmyUnit], 
-            transaction: t 
-          });
-
-          if(playerArmyStack) {
-            playerArmyStack.quantity -= losses;
-            await playerArmyStack.save({ transaction: t });
-            // The error was caused because playerArmyStack.ArmyUnit was undefined without the include
-            attackerLossesReport += ` - ${losses} عدد ${playerArmyStack.ArmyUnit.name} از دست رفت.\n`;
-          }
-        }
-        report += attackerLossesReport;
-        
-        targetCity.captureCooldownUntil = new Date(Date.now() + 5 * 60 * 1000);
-        targetCity.pendingOwnerPlayerId = attackerPlayerId;
-        await targetCity.save({ transaction: t });
-        
-        report += `\nشهر ${targetCity.name} آسیب‌پذیر شده و تا <b>۵ دقیقه دیگر</b> به تصرف شما در خواهد آمد!`;
-
-      } else { // Defender Wins or Draw
-        report += `<b>شکست برای مهاجم!</b> ❌\n\n`;
-        
-        let remainingToDeduct = { ...attackingForces };
-        const attackerArmyStacks = await PlayerArmy.findAll({ where: { playerId: attackerPlayerId }, transaction: t });
-        
-        for (const stack of attackerArmyStacks) {
-          if (remainingToDeduct[stack.unitId] && remainingToDeduct[stack.unitId] > 0) {
-            const deduction = Math.min(stack.quantity, remainingToDeduct[stack.unitId]);
-            stack.quantity -= deduction;
-            remainingToDeduct[stack.unitId] -= deduction;
-            await stack.save({ transaction: t });
-          }
-        }
-
-        report += 'تمام نیروهای اعزامی شما در این حمله نابود شدند.\n';
-      }
+      targetCity.status = 'under_attack';
+      targetCity.statusUntil = arrivalAt;
+      await targetCity.save({ transaction: t });
 
       await t.commit();
-      return report;
-
+      
+      // >>>>>>>> FIX IS HERE: Return the created mission object <<<<<<<<<<
+      return {
+        success: true,
+        message: `✅ نیروهای شما اعزام شدند! زمان تقریبی رسیدن به هدف: ${travelTimeMinutes} دقیقه.`,
+        mission: newAttackMission 
+      };
     } catch (error) {
       await t.rollback();
-      console.error('BattleService error:', error);
-      return 'یک خطای ناشناخته در حین نبرد رخ داد. عملیات لغو شد.';
+      console.error('Dispatch Attack Error:', error);
+      return { success: false, message: 'خطایی در اعزام نیروها رخ داد.' };
+    }
+  }
+
+  /**
+   * Resolves an arrived attack mission and then destroys it.
+   */
+  static async resolveAttack(mission, bot) {
+    const t = await database.transaction();
+    try {
+        const { attackerPlayerId, targetCityId, forces: attackingForces } = mission;
+        
+        // Fetch players with all necessary associations (User, Game, Country)
+        const attacker = await Player.findByPk(attackerPlayerId, { include: [Game, Country, User], transaction: t });
+        const targetCity = await City.findByPk(targetCityId, { include: [Country], transaction: t });
+        const defenderPlayer = await Player.findOne({ where: { CountryId: targetCity.CountryId }, include: [Country, User], transaction: t });
+        
+        if (!attacker || !attacker.Game) {
+            console.error(`Attacker or Game not found for mission ${mission.id}. Deleting mission.`);
+            await mission.destroy();
+            await t.commit();
+            return;
+        }
+
+        const battleStartMessage = `⚔️ <b>نبرد آغاز شد!</b> ⚔️\nنیروهای ${attacker.Country.flag} ${attacker.Country.name} به شهر ${targetCity.name} رسیدند...`;
+        bot.telegram.sendMessage(attacker.Game.chatId, battleStartMessage, { parse_mode: 'HTML' });
+        
+        const battleDurationMillis = 10 * 1000; // 10 seconds for a quicker battle simulation
+        await new Promise(resolve => setTimeout(resolve, battleDurationMillis));
+        
+        const defendingForces = await PlayerArmy.findAll({
+            where: { cityId: targetCityId, playerId: defenderPlayer ? defenderPlayer.id : null },
+            include: [ArmyUnit],
+            transaction: t,
+        });
+
+        let totalAttackPower = 0;
+        for (const unitId in attackingForces) {
+            const unit = await ArmyUnit.findByPk(unitId, { transaction: t });
+            if (unit) totalAttackPower += unit.attackPower * attackingForces[unitId];
+        }
+      
+        let totalDefensePower = defendingForces.reduce((sum, army) => sum + (army.ArmyUnit.defensePower * army.quantity), 0);
+
+        const finalAttackPower = Math.round(totalAttackPower * (Math.random() * 0.4 + 0.8));
+        const finalDefensePower = Math.round(totalDefensePower * (Math.random() * 0.4 + 0.8));
+        
+        // --- Build Detailed Battle Report ---
+        let report = `📜 <b>گزارش نبرد برای شهر ${escapeHTML(targetCity.name)}</b> 📜\n\n`;
+        report += `<b>مهاجم:</b> ${attacker.Country.flag} ${escapeHTML(attacker.User.firstName)} (${escapeHTML(attacker.Country.name)})\n`;
+        if (defenderPlayer && defenderPlayer.User && defenderPlayer.Country) {
+            report += `<b>مدافع:</b> ${defenderPlayer.Country.flag} ${escapeHTML(defenderPlayer.User.firstName)} (${escapeHTML(defenderPlayer.Country.name)})\n\n`;
+        }
+        report += `⚔️ قدرت نهایی حمله: <code>${finalAttackPower}</code>\n`;
+        report += `🛡️ قدرت نهایی دفاع: <code>${finalDefensePower}</code>\n\n`;
+        report += `------------------------------------\n\n`;
+
+        if (finalAttackPower > finalDefensePower) {
+            report += `🏆 <b>نتیجه: پیروزی برای ${escapeHTML(attacker.User.firstName)}!</b> ✅\n\n`;
+            
+            if (defenderPlayer) {
+                await PlayerArmy.destroy({ where: { cityId: targetCityId, playerId: defenderPlayer.id }, transaction: t });
+                report += `- تمام نیروهای مدافع نابود شدند.\n`;
+            }
+
+            // Attacker casualties
+            const lossRatio = Math.min(finalDefensePower / finalAttackPower, 0.8);
+            report += '<b>تلفات نیروهای مهاجم:</b>\n';
+            for (const unitId in attackingForces) {
+                const sentQuantity = attackingForces[unitId];
+                const losses = Math.floor(sentQuantity * lossRatio);
+                const unit = await ArmyUnit.findByPk(unitId, { transaction: t });
+                if (losses > 0 && unit) {
+                    report += ` - ${losses} عدد ${escapeHTML(unit.name)} از دست رفت.\n`;
+                }
+            }
+            
+            targetCity.status = 'under_capture';
+            targetCity.statusUntil = new Date(Date.now() + 5 * 60 * 1000);
+            targetCity.pendingOwnerPlayerId = attackerPlayerId;
+            report += `\n🔔 <b>اطلاعیه:</b>\nشهر <b>${escapeHTML(targetCity.name)}</b> آسیب‌پذیر شده و تا <b>۵ دقیقه دیگر</b> به تصرف در خواهد آمد!`;
+
+        } else {
+            report += `☠️ <b>نتیجه: شکست برای ${escapeHTML(attacker.User.firstName)}!</b> ❌\n\n`;
+            
+            report += '<b>تلفات نیروهای مهاجم:</b>\n- تمام نیروهای اعزامی نابود شدند.\n';
+
+            targetCity.status = 'available';
+            targetCity.statusUntil = null;
+        }
+
+        await targetCity.save({ transaction: t });
+        await t.commit();
+        
+        bot.telegram.sendMessage(attacker.Game.chatId, report, { parse_mode: 'HTML' });
+        
+    } catch (error) {
+        await t.rollback();
+        console.error(`Error resolving mission ${mission.id}:`, error);
+    }
+    
+    try {
+        await mission.destroy();
+    } catch (destroyError) {
+        console.error(`Failed to destroy mission ${mission.id}:`, destroyError);
     }
   }
 }
 
 module.exports = BattleService;
+

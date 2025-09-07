@@ -10,8 +10,13 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.STRING,
       allowNull: false,
     },
-    // New fields for the 5-minute capture timer
-    captureCooldownUntil: {
+    // فیلدهای صحیح برای سیستم حمله پیشرفته
+    status: {
+      type: DataTypes.ENUM('available', 'under_attack', 'under_capture'),
+      allowNull: false,
+      defaultValue: 'available',
+    },
+    statusUntil: {
       type: DataTypes.DATE,
       allowNull: true,
     },
@@ -19,12 +24,10 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.INTEGER,
       allowNull: true,
       references: {
-        model: 'Players', // Note: This should match the table name of the Player model
+        model: 'Players',
         key: 'id',
       }
     }
-    // Foreign keys for originalOwner (Country) and currentOwner (Player)
-    // will be added via associations.
   });
   return City;
 };
