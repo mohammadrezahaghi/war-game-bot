@@ -35,11 +35,14 @@ const attackHandler = async (ctx) => {
         }
 
         // Enter the scene with the target's data
+        // وقتی وارد scene میشی
         return ctx.scene.enter('attack-scene', {
             targetPlayerId: targetPlayer.id,
             targetPlayerName: ctx.message.reply_to_message.from.first_name,
             targetCities: targetCities.map(c => ({ id: c.id, name: c.name })),
+            replyTo: ctx.message?.message_id // 👈 اینجا ذخیره کن
         });
+
     }
 
     // --- Case 2: The command is NOT a reply ---

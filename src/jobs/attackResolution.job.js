@@ -25,7 +25,9 @@ async function cleanUpStuckCities() {
     try {
         await City.update(
             { status: 'available', statusUntil: null },
-            { where: { status: {[Op.ne]: 'available'}, statusUntil: { [Op.lt]: new Date() } } }
+            // ما فقط شهرهایی را ریست می‌کنیم که در وضعیت 'under_attack' گیر کرده‌اند
+            // و شهرهای 'under_capture' را نادیده می‌گیریم.
+            { where: { status: 'under_attack', statusUntil: { [Op.lt]: new Date() } } }
         );
     } catch(error) {
         console.error('Error cleaning up stuck cities:', error);

@@ -16,5 +16,6 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
     },
   });
+  Country.associate = function (models) { Country.hasMany(models.Player); Country.hasMany(models.City); };
   return Country;
 };

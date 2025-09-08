@@ -21,5 +21,6 @@ module.exports = (sequelize, DataTypes) => {
       defaultValue: true,
     },
   });
+  Game.associate = function (models) { Game.hasMany(models.Player); };
   return Game;
 };

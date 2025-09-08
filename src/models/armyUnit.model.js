@@ -24,5 +24,12 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
     },
   });
+  ArmyUnit.associate = function (models) {
+    ArmyUnit.hasMany(models.PlayerArmy, { foreignKey: 'unitId' });
+    ArmyUnit.belongsToMany(models.Player, {
+      through: { model: models.PlayerArmy, unique: false }, // به Sequelize می‌گوییم constraint خودکار نسازد
+      foreignKey: 'unitId'
+    });
+  };
   return ArmyUnit;
 };

@@ -16,5 +16,6 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: true,
     },
   });
+  User.associate = function (models) { User.hasMany(models.Player, { foreignKey: 'UserId', sourceKey: 'telegramId' }); };
   return User;
 };

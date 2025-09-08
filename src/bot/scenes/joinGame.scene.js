@@ -1,3 +1,4 @@
+// src/bot/scenes/joinGame.scene.js
 const { Scenes, Markup } = require('telegraf');
 const { Game, Player, Country, User, City, ArmyUnit, PlayerArmy, database } = require('../../models');
 const config = require('../../config');
@@ -91,16 +92,34 @@ joinGameScene.action(/^SELECT_COUNTRY_(\d+)$/, async (ctx) => {
         }
 
         // Step 4: Create the Player profile with CORRECT associations
-        // >>>>>>>> FIX IS HERE: Using the correct Primary Key for the User association <<<<<<<<<<
         const player = await Player.create({
             balance: config.initialBalance,
             UserId: user.telegramId, // Foreign key for User model association
             CountryId: countryId,
             GameId: game.id,
         }, { transaction: t });
+        
+        // ==========================================================
+        // ### شروع کد جدید برای رفع باگ غارت ###
+        // اختصاص دادن شهرهای بی‌صاحب کشور به بازیکن جدید
+        // ==========================================================
+        await City.update(
+            { currentOwnerPlayerId: player.id }, // صاحب شهر را ID بازیکن جدید قرار بده
+            { 
+                where: { 
+                    CountryId: countryId,           // برای شهرهای همان کشور
+                    currentOwnerPlayerId: null      // فقط شهرهایی که هنوز صاحبی ندارند
+                },
+                transaction: t // اطمینان از انجام عملیات در ترنزکشن
+            }
+        );
+        // ==========================================================
+        // ### پایان کد جدید ###
+        // ==========================================================
+
 
         // Step 5: Give the player a starting army
-        const startingCity = await City.findOne({ where: { CountryId: countryId }, transaction: t });
+        const startingCity = await City.findOne({ where: { CountryId: countryId, isCapital: true }, transaction: t });
         const infantryUnit = await ArmyUnit.findOne({ where: { name: 'سرباز پیاده' }, transaction: t });
         const tankUnit = await ArmyUnit.findOne({ where: { name: 'تانک' }, transaction: t });
 
@@ -113,7 +132,7 @@ joinGameScene.action(/^SELECT_COUNTRY_(\d+)$/, async (ctx) => {
 
         await t.commit(); // Everything is successful, commit to database
 
-        // Step 6: Final feedback to the user (as fixed in section 1)
+        // Step 6: Final feedback to the user
         await ctx.answerCbQuery('انتخاب شما ثبت شد!');
         const selectedCountry = await Country.findByPk(countryId);
         await ctx.editMessageText(`🎉 شما با موفقیت رهبر کشور ${selectedCountry.flag} ${selectedCountry.name} شدید!`);

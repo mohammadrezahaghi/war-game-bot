@@ -6,16 +6,57 @@ const COUNTRIES_DATA = [
   { name: 'ایالات متحده', flag: '🇺🇸' },
   { name: 'روسیه', flag: '🇷🇺' },
   { name: 'چین', flag: '🇨🇳' },
+  // کشورهای جدید
+  { name: 'بریتانیا', flag: '🇬🇧' },
+  { name: 'آلمان', flag: '🇩🇪' },
+  { name: 'فرانسه', flag: '🇫🇷' },
+  { name: 'ترکیه', flag: '🇹🇷' },
 ];
 
 const CITIES_DATA = [
-  { name: 'تهران', countryName: 'ایران' }, { name: 'اصفهان', countryName: 'ایران' }, { name: 'شیراز', countryName: 'ایران' },
-  { name: 'نیویورک', countryName: 'ایالات متحده' }, { name: 'واشنگتن', countryName: 'ایالات متحده' }, { name: 'لس آنجلس', countryName: 'ایالات متحده' },
-  { name: 'مسکو', countryName: 'روسیه' }, { name: 'سن پترزبورگ', countryName: 'روسیه' }, { name: 'کازان', countryName: 'روسیه' },
-  { name: 'پکن', countryName: 'چین' }, { name: 'شانگهای', countryName: 'چین' }, { name: 'شنژن', countryName: 'چین' },
+  // ایران
+  { name: 'تهران', countryName: 'ایران', isCapital: true },
+  { name: 'اصفهان', countryName: 'ایران' },
+  { name: 'شیراز', countryName: 'ایران' },
+
+  // ایالات متحده
+  { name: 'واشنگتن', countryName: 'ایالات متحده', isCapital: true },
+  { name: 'نیویورک', countryName: 'ایالات متحده' },
+  { name: 'لس آنجلس', countryName: 'ایالات متحده' },
+
+  // روسیه
+  { name: 'مسکو', countryName: 'روسیه', isCapital: true },
+  { name: 'سن پترزبورگ', countryName: 'روسیه' },
+  { name: 'کازان', countryName: 'روسیه' },
+
+  // چین
+  { name: 'پکن', countryName: 'چین', isCapital: true },
+  { name: 'شانگهای', countryName: 'چین' },
+  { name: 'شنژن', countryName: 'چین' },
+
+  // --- شهرهای جدید ---
+
+  // بریتانیا
+  { name: 'لندن', countryName: 'بریتانیا', isCapital: true },
+  { name: 'منچستر', countryName: 'بریتانیا' },
+  { name: 'بیرمنگام', countryName: 'بریتانیا' },
+
+  // آلمان
+  { name: 'برلین', countryName: 'آلمان', isCapital: true },
+  { name: 'مونیخ', countryName: 'آلمان' },
+  { name: 'هامبورگ', countryName: 'آلمان' },
+
+  // فرانسه
+  { name: 'پاریس', countryName: 'فرانسه', isCapital: true },
+  { name: 'مارسی', countryName: 'فرانسه' },
+  { name: 'لیون', countryName: 'فرانسه' },
+    
+  // ترکیه
+  { name: 'آنکارا', countryName: 'ترکیه', isCapital: true },
+  { name: 'استانبول', countryName: 'ترکیه' },
+  { name: 'ازمیر', countryName: 'ترکیه' },
 ];
 
-// Back to generic units for all countries
 const UNITS_DATA = [
   { name: 'سرباز پیاده', cost: 50, attackPower: 10, defensePower: 15 },
   { name: 'تانک', cost: 250, attackPower: 50, defensePower: 80 },
@@ -33,11 +74,14 @@ async function seedDatabase() {
       if (country) {
         await City.findOrCreate({
           where: { name: cityData.name, CountryId: country.id },
-          defaults: { name: cityData.name, CountryId: country.id }
+          defaults: {
+            name: cityData.name,
+            CountryId: country.id,
+            isCapital: cityData.isCapital || false,
+          }
         });
       }
     }
-    // Simple unit creation without country association
     for (const unitData of UNITS_DATA) {
       await ArmyUnit.findOrCreate({ where: { name: unitData.name }, defaults: unitData });
     }
@@ -46,4 +90,5 @@ async function seedDatabase() {
     console.error('Error during database seeding:', error);
   }
 }
+
 module.exports = { seedDatabase };
