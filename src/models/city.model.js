@@ -5,20 +5,16 @@ module.exports = (sequelize, DataTypes) => {
     name: { type: DataTypes.STRING, allowNull: false },
     status: { type: DataTypes.ENUM('available', 'under_attack', 'under_capture'), allowNull: false, defaultValue: 'available' },
     statusUntil: { type: DataTypes.DATE, allowNull: true },
-    pendingOwnerPlayerId: { type: DataTypes.INTEGER, allowNull: true },
-    currentOwnerPlayerId: { type: DataTypes.INTEGER, allowNull: true },
+    pendingOwnerPlayerId: { type: DataTypes.INTEGER, allowNull: true }, // این برای فرآیند حمله باقی می‌ماند
     isCapital: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-    // فیلد جدید برای ذخیره موقت مقدار غارت
-    lastPlunderAmount: {
-      type: DataTypes.INTEGER,
-      allowNull: true,
-      defaultValue: 0,
-    },
+    lastPlunderAmount: { type: DataTypes.INTEGER, allowNull: true, defaultValue: 0 },
+    // فیلد currentOwnerPlayerId به طور کامل حذف شد
   });
 
-  City.associate = function (models) {
+  City.associate = function(models) {
     City.belongsTo(models.Country);
-    City.belongsTo(models.Player, { as: 'currentOwner', foreignKey: 'currentOwnerPlayerId' });
+    City.hasMany(models.CityOwner); // <-- رابطه جدید
+    City.belongsToMany(models.Game, { through: models.CityOwner }); // <-- رابطه جدید
     City.belongsTo(models.Player, { as: 'pendingOwner', foreignKey: 'pendingOwnerPlayerId' });
     City.hasMany(models.PlayerArmy, { foreignKey: 'cityId' });
   };

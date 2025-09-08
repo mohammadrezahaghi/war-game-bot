@@ -1,5 +1,5 @@
 // src/services/battleService.js
-const { Player, City, AttackMission, PlayerArmy, ArmyUnit, Country, Game, database, User } = require('../models');
+const { Player, City, AttackMission, PlayerArmy, ArmyUnit, Country, Game, database, User, CityOwner } = require('../models');
 const { Op } = require('sequelize');
 
 function escapeHTML(str) {
@@ -65,11 +65,27 @@ class BattleService {
   static async resolveAttack(mission, bot) {
     const t = await database.transaction();
     try {
+      // ==========================================================
+      // ### شروع بخش اصلاح شده ###
+      // متغیر attackingForces اینجا استخراج نشده بود که باعث خطا می‌شد
+      // ==========================================================
       const { attackerPlayerId, targetCityId, forces: attackingForces } = mission;
-
+      // ==========================================================
+      // ### پایان بخش اصلاح شده ###
+      // ==========================================================
+      
       const attacker = await Player.findByPk(attackerPlayerId, { include: [Game, Country, User], transaction: t });
       const targetCity = await City.findByPk(targetCityId, { include: [Country], transaction: t });
-      const defenderPlayer = await Player.findByPk(targetCity.currentOwnerPlayerId, { include: [Country, User], transaction: t });
+
+      const cityOwnership = await CityOwner.findOne({
+          where: { CityId: targetCityId, GameId: attacker.GameId },
+          transaction: t
+      });
+
+      const defenderPlayer = cityOwnership ? await Player.findByPk(cityOwnership.PlayerId, {
+          include: [Country, User],
+          transaction: t
+      }) : null;
 
       if (!attacker || !attacker.Game) {
         console.error(`Attacker or Game not found for mission ${mission.id}.`);
@@ -78,7 +94,7 @@ class BattleService {
       }
 
       const battleStartMessage = `⚔️ <b>نبرد آغاز شد!</b> ⚔️\nنیروهای ${attacker.Country.flag} ${attacker.Country.name} به حومه شهر <b>${targetCity.name}</b> رسیدند و درگیری با نیروهای دفاعی ${targetCity.Country.flag} ${targetCity.Country.name} شروع شده است...`;
-      bot.telegram.sendMessage(attacker.Game.chatId, battleStartMessage, { parse_mode: 'HTML' });
+      await bot.telegram.sendMessage(attacker.Game.chatId, battleStartMessage, { parse_mode: 'HTML' });
 
       await new Promise(resolve => setTimeout(resolve, 10 * 1000));
 
@@ -97,11 +113,13 @@ class BattleService {
 
       const finalAttackPower = Math.round(totalAttackPower * (Math.random() * 0.4 + 0.8));
       const finalDefensePower = Math.round(totalDefensePower * (Math.random() * 0.4 + 0.8));
-      
+
       let groupReport = `📜 <b>گزارش نهایی نبرد ${escapeHTML(targetCity.name)}</b> 📜\n\n`;
       groupReport += `<b>فاتح (مهاجم):</b> ${attacker.Country.flag} فرمانده ${escapeHTML(attacker.User.firstName)}\n`;
       if (defenderPlayer) {
         groupReport += `<b>مغلوب (مدافع):</b> ${defenderPlayer.Country.flag} فرمانده ${escapeHTML(defenderPlayer.User.firstName)}\n\n`;
+      } else {
+        groupReport += `<b>مغلوب (مدافع):</b> (شهر بدون دفاع بود)\n\n`;
       }
       groupReport += `⚔️ <b>قدرت نهایی حمله:</b> <code>${finalAttackPower}</code>\n`;
       groupReport += `🛡️ <b>قدرت نهایی دفاع:</b> <code>${finalDefensePower}</code>\n\n`;
@@ -111,6 +129,7 @@ class BattleService {
       let defenderPrivateReport = "<b>گزارش محرمانه فرماندهی</b>\n\n";
 
       if (finalAttackPower > finalDefensePower) {
+        // ... (بقیه کد بدون تغییر باقی می‌ماند)
         let plunderedAmount = 0;
         if (defenderPlayer) {
           const plunderPercentage = targetCity.isCapital ? 0.30 : 0.20;
@@ -177,7 +196,6 @@ class BattleService {
         targetCity.statusUntil = new Date(Date.now() + 5 * 60 * 1000);
         targetCity.pendingOwnerPlayerId = attackerPlayerId;
         
-        // این خط جدید و مهم است
         targetCity.lastPlunderAmount = plunderedAmount;
         
         groupReport += `\n🔔 <b>اطلاعیه مهم:</b>\nشهر <b>${escapeHTML(targetCity.name)}</b> اکنون بی‌دفاع است و تا <b>۵ دقیقه دیگر</b> به طور کامل به تصرف ${attacker.Country.flag} در خواهد آمد!`;
@@ -199,15 +217,15 @@ class BattleService {
       await targetCity.save({ transaction: t });
       await t.commit();
 
-      bot.telegram.sendMessage(attacker.Game.chatId, groupReport, { parse_mode: 'HTML' });
+      await bot.telegram.sendMessage(attacker.Game.chatId, groupReport, { parse_mode: 'HTML' });
       
       try {
-        bot.telegram.sendMessage(attacker.User.telegramId, attackerPrivateReport, { parse_mode: 'HTML' });
+        await bot.telegram.sendMessage(attacker.User.telegramId, attackerPrivateReport, { parse_mode: 'HTML' });
       } catch (e) { console.error(`Failed to send PM to attacker ${attacker.User.telegramId}: ${e.message}`); }
 
       if (defenderPlayer) {
         try {
-          bot.telegram.sendMessage(defenderPlayer.User.telegramId, defenderPrivateReport, { parse_mode: 'HTML' });
+          await bot.telegram.sendMessage(defenderPlayer.User.telegramId, defenderPrivateReport, { parse_mode: 'HTML' });
         } catch (e) { console.error(`Failed to send PM to defender ${defenderPlayer.User.telegramId}: ${e.message}`); }
       }
 

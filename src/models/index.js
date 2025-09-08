@@ -9,12 +9,12 @@ try {
 const database = new Sequelize(process.env.DB_URL, {
   dialect: 'postgres',
   logging: false,
-  // dialectOptions: {
-  //   ssl: {
-  //     require: true,
-  //     rejectUnauthorized: false,
-  //   },
-  // }
+  dialectOptions: {
+    ssl: {
+      require: true,
+      rejectUnauthorized: false,
+    },
+  }
 });
 
 const models = {
@@ -23,6 +23,7 @@ const models = {
   Player: require('./player.model')(database, Sequelize),
   Country: require('./country.model')(database, Sequelize),
   City: require('./city.model')(database, Sequelize),
+  CityOwner: require('./cityOwner.model')(database, Sequelize), // <-- این خط را اضافه کنید
   ArmyUnit: require('./armyUnit.model')(database, Sequelize),
   PlayerArmy: require('./playerArmy.model')(database, Sequelize),
   AttackMission: require('./attackMission.model')(database, Sequelize),

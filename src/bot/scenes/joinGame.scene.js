@@ -1,6 +1,6 @@
 // src/bot/scenes/joinGame.scene.js
 const { Scenes, Markup } = require('telegraf');
-const { Game, Player, Country, User, City, ArmyUnit, PlayerArmy, database } = require('../../models');
+const { Game, Player, Country, User, City, ArmyUnit, PlayerArmy, database, CityOwner } = require('../../models');
 const config = require('../../config');
 
 const joinGameScene = new Scenes.BaseScene('join-game-scene');
@@ -94,43 +94,41 @@ joinGameScene.action(/^SELECT_COUNTRY_(\d+)$/, async (ctx) => {
         // Step 4: Create the Player profile with CORRECT associations
         const player = await Player.create({
             balance: config.initialBalance,
-            UserId: user.telegramId, // Foreign key for User model association
+            UserId: user.telegramId,
             CountryId: countryId,
             GameId: game.id,
         }, { transaction: t });
-        
-        // ==========================================================
-        // ### شروع کد جدید برای رفع باگ غارت ###
-        // اختصاص دادن شهرهای بی‌صاحب کشور به بازیکن جدید
-        // ==========================================================
-        await City.update(
-            { currentOwnerPlayerId: player.id }, // صاحب شهر را ID بازیکن جدید قرار بده
-            { 
-                where: { 
-                    CountryId: countryId,           // برای شهرهای همان کشور
-                    currentOwnerPlayerId: null      // فقط شهرهایی که هنوز صاحبی ندارند
-                },
-                transaction: t // اطمینان از انجام عملیات در ترنزکشن
-            }
-        );
-        // ==========================================================
-        // ### پایان کد جدید ###
-        // ==========================================================
 
+
+        const countryCities = await City.findAll({
+            where: { CountryId: countryId },
+            attributes: ['id'],
+            transaction: t
+        });
+
+        // سپس برای هر شهر، یک رکورد مالکیت برای این بازیکن در این بازی ایجاد می‌کنیم
+        const ownershipData = countryCities.map(city => ({
+            GameId: game.id,
+            CityId: city.id,
+            PlayerId: player.id
+        }));
+        await CityOwner.bulkCreate(ownershipData, { transaction: t });
 
         // Step 5: Give the player a starting army
+        // دادن ارتش اولیه
         const startingCity = await City.findOne({ where: { CountryId: countryId, isCapital: true }, transaction: t });
-        const infantryUnit = await ArmyUnit.findOne({ where: { name: 'سرباز پیاده' }, transaction: t });
-        const tankUnit = await ArmyUnit.findOne({ where: { name: 'تانک' }, transaction: t });
-
-        if (startingCity && infantryUnit && tankUnit) {
-            await PlayerArmy.bulkCreate([
-                { playerId: player.id, unitId: infantryUnit.id, cityId: startingCity.id, quantity: 5 },
-                { playerId: player.id, unitId: tankUnit.id, cityId: startingCity.id, quantity: 1 },
-            ], { transaction: t });
+        if (startingCity) {
+            const infantryUnit = await ArmyUnit.findOne({ where: { name: 'سرباز پیاده' }, transaction: t });
+            const tankUnit = await ArmyUnit.findOne({ where: { name: 'تانک' }, transaction: t });
+            if (infantryUnit && tankUnit) {
+                await PlayerArmy.bulkCreate([
+                    { playerId: player.id, unitId: infantryUnit.id, cityId: startingCity.id, quantity: 5 },
+                    { playerId: player.id, unitId: tankUnit.id, cityId: startingCity.id, quantity: 1 },
+                ], { transaction: t });
+            }
         }
 
-        await t.commit(); // Everything is successful, commit to database
+        await t.commit();
 
         // Step 6: Final feedback to the user
         await ctx.answerCbQuery('انتخاب شما ثبت شد!');

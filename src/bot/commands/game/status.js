@@ -22,7 +22,7 @@ module.exports = (bot) => {
             return ctx.reply('شما هنوز به بازی نپیوسته‌اید! لطفا ابتدا با دستور /start کشور خود را انتخاب کنید.');
         }
 
-        const status = await getPlayerStatus(player.id);
+        const status = await getPlayerStatus(player.id, player.GameId); 
 
         if (!status) {
             if (ctx.callbackQuery) await ctx.answerCbQuery();

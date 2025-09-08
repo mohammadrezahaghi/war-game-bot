@@ -10,13 +10,9 @@ module.exports = (sequelize, DataTypes) => {
     Player.belongsTo(models.Game);
     Player.belongsTo(models.User, { foreignKey: 'UserId', targetKey: 'telegramId' });
     Player.belongsTo(models.Country);
+    Player.hasMany(models.CityOwner, { foreignKey: 'PlayerId' }); // <-- رابطه جدید
     Player.hasMany(models.PlayerArmy, { foreignKey: 'playerId' });
-
-    // این بخش اصلاح شده است
-    Player.belongsToMany(models.ArmyUnit, {
-      through: { model: models.PlayerArmy, unique: false }, // جلوگیری از ساخت constraint خودکار
-      foreignKey: 'playerId'
-    });
+    Player.belongsToMany(models.ArmyUnit, { through: { model: models.PlayerArmy, unique: false }, foreignKey: 'playerId' });
   };
 
   return Player;

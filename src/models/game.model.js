@@ -21,6 +21,10 @@ module.exports = (sequelize, DataTypes) => {
       defaultValue: true,
     },
   });
-  Game.associate = function (models) { Game.hasMany(models.Player); };
+  Game.associate = function (models) {
+    Game.hasMany(models.Player);
+    Game.hasMany(models.CityOwner); // <-- رابطه جدید
+    Game.belongsToMany(models.City, { through: models.CityOwner }); // <-- رابطه جدید
+  };
   return Game;
 };

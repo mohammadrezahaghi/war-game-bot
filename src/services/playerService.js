@@ -1,4 +1,4 @@
-const { User, Player, Game, Country, City, PlayerArmy, ArmyUnit } = require('../models');
+const { User, Player, Game, Country, City, PlayerArmy, ArmyUnit, CityOwner } = require('../models');
 const config = require('../config');
 const { Op } = require('sequelize');
 
@@ -73,40 +73,37 @@ async function claimDailyReward(playerId) {
 /**
  * Fetches a comprehensive status for a given player.
  */
-async function getPlayerStatus(playerId) {
+async function getPlayerStatus(playerId, gameId) {
   const player = await Player.findByPk(playerId, {
     include: [
       { model: User, attributes: ['firstName'] },
-      {
-        model: Country,
-        attributes: ['name', 'flag'],
-        include: [{
-          model: City,
-          attributes: ['id', 'name'],
-          include: [{
-            model: PlayerArmy,
-            where: { playerId: playerId },
-            required: false,
-            attributes: ['quantity'],
-            include: [{
-              model: ArmyUnit,
-              attributes: ['name'],
-            }]
-          }]
-        }]
-      }
+      { model: Country, attributes: ['name', 'flag'] }
     ]
   });
 
   if (!player) return null;
 
+  const ownedCityEntries = await CityOwner.findAll({
+    where: { PlayerId: playerId, GameId: gameId },
+    include: [{
+      model: City,
+      include: [{
+        model: PlayerArmy,
+        required: false,
+        where: { playerId: playerId },
+        attributes: ['quantity'],
+        include: [{ model: ArmyUnit, attributes: ['name'] }]
+      }]
+    }]
+  });
+
   const status = {
     playerName: player.User.firstName,
     country: player.Country,
     balance: player.balance,
-    cities: player.Country.Cities.map(city => ({
-      name: city.name,
-      armies: city.PlayerArmies.map(army => ({
+    cities: ownedCityEntries.map(entry => ({
+      name: entry.City.name,
+      armies: entry.City.PlayerArmies.map(army => ({
         unitName: army.ArmyUnit.name,
         quantity: army.quantity,
       }))
